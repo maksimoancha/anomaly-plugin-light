@@ -1,0 +1,47 @@
+- D-1: `add_item` adds the count to a name that is already in the stock. Why: the stock keeps one line for each name. Source: pantry/stock.py:3
+- D-2: Names are lower case in the stock. Why: "Rice" and "rice" are one item. Source: user, 2026-11-02
+- D-3: The report keeps the order of the stock. Why: it is the simplest order. Source: user, 2026-11-05
+- D-4: The report is plain text. Why: it is read in a terminal. Source: user, 2026-11-02
+- D-5: A report line starts with the item name. Why: the eye looks for the name first. Source: user, 2026-11-02
+- D-6: `days_left` is negative after the date has passed. Why: the list can show late items. Source: pantry/expiry.py:10
+- D-7: Counts are whole numbers. Why: nobody counts half a tin. Source: user, 2026-11-02
+- D-8: The pre-commit hook rejects a commit that makes an item name longer than 24 characters. Why: a long name breaks the report layout.
+- D-9: The expiry date is kept as a date, not as text. Why: the days left are computed from it. Source: user, 2026-11-02
+- D-10: An item with no count is not kept. Why: an empty line is noise. Source: user, 2026-11-02
+- D-11: The stock file is read once when the program starts. Why: the list is small. Source: user, 2026-11-02
+- D-12: The report ends with a blank line. Why: the next prompt starts clean. Source: user, 2026-11-02
+- D-13: Items are kept in one file for each household. Why: one house, one list. Source: user, 2026-11-02
+- D-14: The file is plain JSON. Why: it can be read by hand. Source: user, 2026-11-02
+- D-15: Open: whether a half-used item keeps its first date. Why: the cook and the report need one answer. Source: user, 2026-11-05
+- D-16: Dates are local dates. Why: nobody cooks in another time zone. Source: user, 2026-11-02
+- D-17: A date in the past is accepted when an item is added. Why: old stock is still stock. Source: user, 2026-11-02
+- D-18: A name has no spaces at its ends. Why: they hide duplicates. Source: user, 2026-11-02
+- D-19: The report has no colour. Why: it is also sent as mail. Source: user, 2026-11-02
+- D-20: The word `days` is always in the plural. Why: one text for every count. Source: user, 2026-11-02
+- D-21: An item name is shown as it is stored. Why: no second spelling. Source: user, 2026-11-02
+- D-22: Every item added more than 30 days ago is listed as expiring. Why: old stock should be used up. Source: user, 2026-11-05
+- D-23: An item with no expiry date is never listed as expiring. Why: there is nothing to count down. Source: user, 2026-11-02
+- D-24: A count of 0 is never shown. Why: it is not in the stock. Source: user, 2026-11-05
+- D-25: Weights are not tracked. Why: counts are enough. Source: user, 2026-11-05
+- D-26: Prices are not tracked. Why: this is not a shopping list. Source: user, 2026-11-05
+- D-27: Each item has one expiry date. Why: a second date has no use. Source: user, 2026-11-05
+- D-28: The version of the list is not shown. Why: nobody asked for it. Source: user, 2026-11-05
+- D-29: A report is built on demand. Why: the data is small. Source: user, 2026-11-05
+- D-30: The window of 3 days is recorded in the ADR draft `adr/0001-expiry-window.md`. Why: the choice is worth a record. Source: user, 2026-11-05
+- D-31: No report file is written. Why: the terminal is enough. Source: user, 2026-11-05
+- D-32: The count column is not aligned. Why: names have no fixed width. Source: user, 2026-11-05
+- D-33: A report line has no tab. Why: tabs break the mail text. Source: user, 2026-11-05
+- D-34: Error text is one line. Why: it is read in a log. Source: user, 2026-11-05
+- D-35: Error text starts with the item name. Why: the log shows who failed. Source: user, 2026-11-05
+- D-36: The report has no title line. Why: the first line is the first item. Source: user, 2026-11-05
+- D-37: Phone notifications are left out for now — owner: TODO(maintainer, revisit 2027-03-01). Why: the first version has no phone app. Source: user, 2026-11-05
+- D-38: Edge: AC-4, a repeated call with the same name → the count is added again, any cook may call it, and there is no concurrent call. Why: the program has one user at a time. Source: user, 2026-12-17
+- D-39: Edge: AC-5, a name longer than 24 characters → it is cut to 24 characters and never refused. Why: the report layout needs short names. Source: user, 2026-12-17
+- D-40: Edge: AC-7, a repeated call with the same name → the count is lowered again, any cook may call it, and there is no concurrent call. Why: the program has one user at a time. Source: user, 2026-12-17
+- D-41: Edge: AC-8, a call for a name that was already dropped → the call is refused and the stock does not change, any cook may call it, and there is no concurrent call. Why: the stock has no line for that name. Source: user, 2026-12-17
+- D-42: Edge: AC-10, a name with capital letters → it is written in lower case and never refused. Why: "Rice" and "rice" are one item. Source: user, 2026-12-17
+- D-43: Edge: AC-11, a name with spaces at its ends → the spaces are removed and the name is never refused. Why: spaces hide duplicates. Source: user, 2026-12-17
+- D-44: Edge: AC-1, a list over stored data, the limit → not applicable. Why: the stock file is read once and holds one household, so the list is small. Source: user, 2026-12-17
+- D-45: Edge: AC-7, a given count larger than the stored count, or a name that is not in the stock → the call is refused and the stock does not change. Why: the stock never holds a negative count. Source: user, 2026-12-17
+- D-46: Edge: AC-7, a given count that is zero, negative or not a whole number → the call is refused and the stock does not change. Why: counts are whole numbers. Source: user, 2026-12-17
+- D-47: Edge: AC-4, a given count that is zero, negative or not a whole number → the call is refused and the stock does not change. Why: counts are whole numbers. Source: user, 2026-12-17

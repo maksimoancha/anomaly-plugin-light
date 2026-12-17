@@ -1,0 +1,378 @@
+import dataclasses
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import date, datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+from anomaly_loop import addenda, constants, digest, ideas, index, profile, records, worklog
+from tests.fixtures import anomaly_text, context, run_cli, value_in, write_experiment_anomaly, write_text
+
+
+class DigestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.dict(os.environ, {'HOME': self.tmp.name, 'USERPROFILE': self.tmp.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.home = Path(self.tmp.name) / 'home'
+        self.context = context(self.home)
+
+
+class RegistryTest(DigestCase):
+    def test_ships_with_the_index_section_and_every_entry_resolves_to_a_function(self):
+        self.assertIn(('index', 'digest_section'), digest.SECTIONS)
+        self.assertIn(index.digest_section, digest.section_functions())
+        self.assertIn(('addenda', 'recheck_section'), digest.SECTIONS)
+        self.assertIn(addenda.recheck_section, digest.section_functions())
+        self.assertTrue(all(callable(section) for section in digest.section_functions()))
+
+    def test_sections_run_in_order_empty_ones_skipped_blank_line_between(self):
+        def first(context):
+            return ['## First', f'today {context.today}']
+
+        def nothing(context):
+            return []
+
+        def last(context):
+            return ['## Last']
+        self.assertEqual(digest.render(self.context, (first, nothing, last)),
+                         ['## First', 'today 2026-10-04', '', '## Last'])
+
+    def test_context_is_read_only_and_loads_records_on_demand(self):
+        write_text(self.home / 'anomalies' / 'a.md', anomaly_text('a', 2, 2))
+        write_text(self.home / 'metrics.jsonl', '{"session_id":"s1"}\n')
+        write_text(self.home / 'session-kinds.jsonl', '{"session_id":"s1","kind":"build","set_on":"2026-10-01"}\n')
+        self.assertEqual([a.signature for a in self.context.anomalies], ['a'])
+        self.assertIsInstance(self.context.anomalies, tuple)
+        self.assertEqual(self.context.metrics_rows, ({'session_id': 's1'},))
+        self.assertEqual(self.context.session_kinds['s1']['kind'], 'build')
+        self.assertEqual((self.context.ideas, self.context.lenses), ((), ()))
+        self.assertFalse(self.context.profile.exists)
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            self.context.today = date(2000, 1, 1)
+        with self.assertRaises(TypeError):
+            self.context.session_kinds['s2'] = {}
+
+    def test_each_kind_of_record_is_loaded_once(self):
+        loaders = {'anomalies': (records, 'load_anomalies'), 'ideas': (ideas, 'load_ideas'),
+                   'lenses': (records, 'load_lenses'), 'session_kinds': (records, 'load_session_kinds'),
+                   'profile': (profile, 'load_profile'), 'metrics_rows': (digest, 'load_lines'),
+                   'rechecks': (addenda, 'scan_rechecks')}
+        for attribute, (module, name) in loaders.items():
+            with self.subTest(attribute=attribute), \
+                    mock.patch.object(module, name, wraps=getattr(module, name)) as loader:
+                getattr(self.context, attribute)
+                getattr(self.context, attribute)
+                self.assertEqual(loader.call_count, 1)
+
+    def test_context_carries_the_user_config_and_plugin_folders(self):
+        self.assertEqual(self.context.user_config, self.home.parent / 'user-config')
+        self.assertEqual(self.context.plugin_root, self.home.parent / 'plugin')
+        self.assertEqual(context(self.home, plugin_root=Path('elsewhere')).plugin_root, Path('elsewhere'))
+
+    def test_context_carries_the_data_folder_and_it_may_be_absent(self):
+        self.assertTrue(self.context.data.is_dir())
+        self.assertNotEqual(self.context.data, self.home)
+        self.assertIsNone(context(self.home, data=None).data)
+
+
+class IndexSectionTest(DigestCase):
+    def test_backlog_counts_and_top_three_by_score(self):
+        for signature, impact, occurrences in (('a', 1, 1), ('b', 3, 2), ('c', 2, 2), ('d', 1, 3)):
+            write_text(self.home / 'anomalies' / f'{signature}.md', anomaly_text(signature, impact, occurrences))
+        write_text(self.home / 'anomalies' / 'z.md', anomaly_text('z', 3, 3, status='fixed'))
+        self.assertEqual(index.digest_section(self.context),
+                         ['## Backlog', '4 open · 1 closed', '**problems**', '- 6  b', '- 4  c', '- 3  d'])
+
+    def test_backlog_count_line_shows_the_stale_anomalies(self):
+        write_text(self.home / 'anomalies' / 'a.md', anomaly_text('a', 1, 1))
+        write_text(self.home / 'anomalies' / 'z.md', anomaly_text('z', 3, 3, status='fixed'))
+        write_text(self.home / 'anomalies' / 'old.md', anomaly_text('old', 1, 1, status='stale'))
+        self.assertEqual(index.digest_section(self.context)[1], '1 open · 2 closed (1 stale)')
+
+    def test_empty_backlog_says_so(self):
+        self.assertEqual(index.digest_section(self.context), ['## Backlog', '0 open · 0 closed'])
+
+
+class BacklogListsTest(DigestCase):
+    def test_the_top_problems_and_the_top_wins_are_two_lists_of_at_most_digest_top_each(self):
+        """AC-15: the wins score higher than every problem, yet all of the top problems are listed."""
+        for signature, kind, impact, occurrences in (
+                ('p1', 'problem', 3, 3), ('p2', 'problem', 3, 2), ('p3', 'problem', 2, 2), ('p4', 'problem', 1, 2),
+                ('w1', 'win', 5, 4), ('w2', 'win', 5, 3), ('w3', 'win', 5, 2), ('w4', 'win', 4, 2)):
+            write_text(self.home / 'anomalies' / f'{signature}.md',
+                       anomaly_text(signature, impact, occurrences, kind=kind))
+        lines = index.digest_section(self.context)
+        self.assertEqual(lines[0], '## Backlog')
+        listed = [name for line in lines for name in ('p1', 'p2', 'p3', 'p4', 'w1', 'w2', 'w3', 'w4')
+                  if line.endswith(f'  {name}')]
+        self.assertEqual(sorted(listed), ['p1', 'p2', 'p3', 'w1', 'w2', 'w3'], lines)
+        self.assertEqual([n for n in listed if n[0] == 'p'], ['p1', 'p2', 'p3'])   # each list by score
+        self.assertEqual([n for n in listed if n[0] == 'w'], ['w1', 'w2', 'w3'])
+
+
+class ElapsedAndDollarsSectionTest(DigestCase):
+    """AC-13: a unit counts in the window of its last `build` line's end. Last 14 days before the clock
+    (2026-10-04): 09-21 to 10-04; the 14 days before: 09-07 to 09-20."""
+
+    def build(self, unit, session, ticket, started, ended):
+        return {'feature': unit, 'stage': 'build', 'session': session, 'date': ended[:10], 'ticket': ticket,
+                'started': started, 'ended': ended}
+
+    def write_units(self, rows, prices):
+        """`prices` maps a session to its cost_usd total; None writes no cost_usd, a pair (total, calls) a cost_usd
+        with that many calls on a model with no price row."""
+        def cost(price):
+            if price is None:
+                return {}
+            total, calls = price if isinstance(price, tuple) else (price, 0)
+            return {'cost_usd': {'total': total, 'unpriced_calls_by_model': {'claude-opus-4-8': calls} if calls else {}}}
+        write_text(self.home / 'work-units.jsonl', ''.join(json.dumps(row) + '\n' for row in rows))
+        write_text(self.home / 'metrics.jsonl', ''.join(
+            json.dumps({'session_id': session, 'weighted': 1.0, **cost(price),
+                        'first_ts': '2026-10-01T10:00:00.000Z', 'last_ts': '2026-10-01T10:30:00.000Z'}) + '\n'
+            for session, price in prices.items()))
+
+    def test_both_numbers_per_merged_ticket_are_pooled_per_window_and_older_units_are_left_out(self):
+        self.write_units([
+            # last window by its last build line, though its first one ended in the window before: two merged
+            # tickets, 10 + 68 elapsed minutes, 13.0 dollars
+            self.build('recent', 'r1', '01', '2026-09-15 10:00', '2026-09-15 10:10'),
+            self.build('recent', 'r1', '01', '2026-10-01 10:00', '2026-10-01 10:34'),
+            self.build('recent', 'r2', '02', '2026-10-01 10:34', '2026-10-01 11:08'),
+            # ended on the first day of the last window: one merged ticket, 24 minutes, 3.5 dollars; with
+            # `recent` that is 102 minutes and 16.5 dollars over 3 tickets: 34 minutes and 5.5 dollars
+            self.build('edge-in', 'e1', '01', '2026-09-21 10:00', '2026-09-21 10:24'),
+            # the 14 days before: one merged ticket, 53 minutes, 9.5 dollars
+            self.build('prior', 'q1', '01', '2026-09-10 10:00', '2026-09-10 10:53'),
+            # ended the day before the last window: 33 minutes, 4.5 dollars; with `prior` 43 minutes and 7 dollars
+            self.build('edge-out', 'e2', '01', '2026-09-20 10:00', '2026-09-20 10:33'),
+            # older than both windows: 457 minutes, 777 dollars
+            self.build('ancient', 'o1', '01', '2026-08-01 10:00', '2026-08-01 17:37'),
+        ], {'r1': 6.0, 'r2': 7.0, 'e1': 3.5, 'q1': 9.5, 'e2': 4.5, 'o1': 777.0})
+        blocks, block = [], []
+        for line in digest.render(self.context) + ['']:
+            if line:
+                block.append(line)
+            else:
+                blocks.append('\n'.join(block))
+                block = []
+        found = [text for text in blocks if value_in(text, '5.5') and value_in(text, '43')]
+        self.assertEqual(len(found), 1, blocks)
+        for number in ('5.5', '34', '7', '43'):
+            self.assertTrue(value_in(found[0], number), found[0])
+        for number in ('777', '457'):
+            self.assertNotIn(number, found[0])
+
+    def test_the_dollars_pool_only_units_whose_sessions_are_all_priced_and_each_window_names_the_units_left_out(self):
+        """AC-13 amended: `gap` has a session with no cost_usd, so the last window's dollars stay 16.5 over 3 tickets
+        while its minutes add gap's 10 (112 over 5); both units of the window before have an unpriced session (one
+        with no cost_usd, one with a call on a model with no price row), so its dollars are none."""
+        self.write_units([
+            self.build('recent', 'r1', '01', '2026-10-01 10:00', '2026-10-01 10:34'),
+            self.build('recent', 'r2', '02', '2026-10-01 10:34', '2026-10-01 11:08'),
+            self.build('edge-in', 'e1', '01', '2026-09-21 10:00', '2026-09-21 10:34'),
+            self.build('gap', 'g1', '01', '2026-10-02 10:00', '2026-10-02 10:05'),
+            self.build('gap', 'g2', '02', '2026-10-02 10:05', '2026-10-02 10:10'),
+            self.build('prior', 'q1', '01', '2026-09-10 10:00', '2026-09-10 10:53'),
+            self.build('edge-out', 'e2', '01', '2026-09-20 10:00', '2026-09-20 10:33'),
+        ], {'r1': 6.0, 'r2': 7.0, 'e1': 3.5, 'g1': 2.0, 'g2': None, 'q1': (9.5, 2), 'e2': None})
+        self.assertEqual(worklog.per_ticket_section(self.context)[1:], [
+            '- list-price dollars 5.50 (n=3, 1 unit without a price left out) '
+            'vs none (n=0, 2 units without a price left out)',
+            '- elapsed minutes 22.4 (n=5) vs 43.0 (n=2)'])
+
+    def test_a_session_whose_lines_belong_to_two_units_of_a_window_adds_its_dollars_once(self):
+        """s1 holds a build line of `alpha` and one of `beta`: 3.0 + 3.0 over 3 tickets is 2.00, not 3.00."""
+        self.write_units([
+            self.build('alpha', 's1', '01', '2026-10-01 10:00', '2026-10-01 10:30'),
+            self.build('beta', 's1', '01', '2026-10-01 10:30', '2026-10-01 11:00'),
+            self.build('beta', 's2', '02', '2026-10-02 10:00', '2026-10-02 10:30'),
+        ], {'s1': 3.0, 's2': 3.0})
+        self.assertEqual(worklog.per_ticket_section(self.context)[1], '- list-price dollars 2.00 (n=3) vs - (n=0)')
+
+
+class RecheckSectionTest(DigestCase):
+    """AC-16 and AC-17: an addenda line whose target changed since the line was written, or whose target
+    is gone, is listed under re-check."""
+    STALE = '0a1b2c3d'   # a stamp that is not the stamp of any file the tests write
+
+    def setUp(self):
+        super().setUp()
+        self.plugin = self.home.parent / 'plugin'
+        write_text(self.plugin / 'skills' / 'observe' / 'SKILL.md', '# observe\n')
+        write_text(self.plugin / 'skills' / 'research' / 'SKILL.md', '# research\n')
+
+    def line(self, name, text, signature, stamp, agent=False, check_by='2026-10-01', **experiment):
+        """A line in the addenda file of the skill or agent `name`, with its experiment on record."""
+        addenda.append_line(addenda.addendum_path(self.home, name, agent=agent), text, signature, stamp)
+        write_experiment_anomaly(self.home, signature, target=f'anomaly:{name}', check_by=check_by,
+                                 fixed_by=f'2026-09-10 · addenda/{"agents/" if agent else ""}{name}.md', **experiment)
+
+    def section(self):
+        return addenda.recheck_section(self.context)
+
+    def test_a_line_whose_stamp_differs_from_its_targets_hash_is_listed_with_the_drop_command(self):
+        current = addenda.stamp(self.plugin / 'skills' / 'observe')
+        self.line('observe', 'Ask which repo first.', 'stale-one', self.STALE, result='keep')
+        self.line('observe', 'Name the file first.', 'fresh-one', current, result='keep')
+        addenda.append_line(addenda.addendum_path(self.home, 'observe'), 'Keep it short.', 'no-record', self.STALE)
+        lines = self.section()
+        out = '\n'.join(lines)
+        self.assertIn('no anomaly no-record in home', out)
+        self.assertIn('re-check', lines[0].lower())
+        self.assertIn('Ask which repo first.', out)
+        self.assertIn("calibrate drop stale-one --reason '<text>'", out)
+        self.assertNotIn('fresh-one', out)
+        self.assertNotIn('Name the file first.', out)
+
+    def test_a_stale_line_whose_experiment_has_no_result_shows_its_check_date_not_the_drop_command(self):
+        self.line('research', 'Cite the source.', 'in-flight', self.STALE, check_by='2026-10-25')
+        lines = self.section()
+        self.assertTrue(any('in-flight' in line and '2026-10-25' in line for line in lines), lines)
+        self.assertNotIn('calibrate drop', '\n'.join(lines))
+
+    def test_a_target_that_cannot_be_read_is_listed_with_why_and_does_not_stop_the_section(self):
+        self.line('observe', 'Ask which repo first.', 'stale-one', self.STALE, result='keep')
+        with mock.patch.object(addenda, 'stamp', side_effect=PermissionError(13, 'Permission denied')):
+            out = '\n'.join(self.section())
+        self.assertIn('the skill observe not read (Permission denied)', out)
+
+    def test_an_addenda_file_whose_skill_or_agent_is_gone_is_listed_naming_the_missing_target(self):
+        write_text(self.plugin / 'skills' / 'gone-skill' / 'notes.md', 'left over\n')   # a folder without SKILL.md
+        self.line('gone-skill', 'Ask which repo first.', 'skill-line', self.STALE, result='keep')
+        self.line('gone-agent', 'Name the file first.', 'agent-line', self.STALE, agent=True, result='keep')
+        out = '\n'.join(self.section())
+        self.assertIn('the skill gone-skill is gone from the plugin', out)
+        self.assertIn('the agent gone-agent is gone from the plugin', out)
+
+
+    def test_each_hidden_line_is_named_whether_or_not_its_stamp_is_current(self):
+        """AC-23, D-19: a line without a recorded experiment and a line past the cap of 5, which print hides."""
+        current = addenda.stamp(self.plugin / 'skills' / 'observe')
+        path = addenda.addendum_path(self.home, 'observe')
+        addenda.append_line(path, 'A rule with no record.', 'no-record', current)
+        rules = [f'Rule number {number}.' for number in range(constants.ADDENDA_MAX_LINES + 1)]
+        write_text(addenda.addendum_path(self.home, 'research'),
+                   ''.join(f'{rule} [exp: sig-{number} · {addenda.stamp(self.plugin / "skills" / "research")}]\n'
+                           for number, rule in enumerate(rules)))
+        for number in range(len(rules)):
+            write_experiment_anomaly(self.home, f'sig-{number}')
+        out = '\n'.join(self.section())
+        self.assertIn('A rule with no record.', out)
+        self.assertEqual(sum(rule in out for rule in rules), 1, out)
+
+    def test_a_line_both_stale_and_hidden_is_listed_once_under_stale_only(self):
+        """D-19 Amended: a stale line with no recorded experiment is also hidden from print."""
+        addenda.append_line(addenda.addendum_path(self.home, 'observe'), 'A stale rule with no record.',
+                            'no-record', self.STALE)
+        out = '\n'.join(self.section())
+        self.assertEqual(out.count('A stale rule with no record.'), 1, out)
+        self.assertNotIn('lines hidden from print', out)
+
+
+class DigestCommandTest(DigestCase):
+    def test_digest_prints_registered_sections_with_the_injected_date(self):
+        def dated(context):
+            return [f'home {context.home.name}, today {context.today}']
+        with mock.patch.object(digest, 'SECTIONS', (('index', 'digest_section'),)), \
+                mock.patch.object(index, 'digest_section', dated):
+            code, out, err = run_cli('digest', '--home', str(self.home),
+                                     now=datetime(2026, 11, 2, tzinfo=timezone.utc))
+        self.assertEqual((code, err), (0, ''))
+        self.assertEqual(out, 'home home, today 2026-11-02\n')
+
+    def test_digest_passes_the_user_config_and_plugin_folders_to_sections(self):
+        def folders(context):
+            return [context.user_config.name, context.plugin_root.name]
+        environ = {'CLAUDE_PLUGIN_ROOT': str(Path(self.tmp.name) / 'env-plug')}
+        with mock.patch.object(digest, 'SECTIONS', (('index', 'digest_section'),)), \
+                mock.patch.object(index, 'digest_section', folders):
+            _, out, _ = run_cli('digest', '--home', str(self.home), '--user-config',
+                                str(Path(self.tmp.name) / 'opt-cfg'), environ=environ)
+        self.assertEqual(out.splitlines(), ['opt-cfg', 'env-plug'])
+
+    def test_digest_passes_the_data_folder_to_sections(self):
+        def folder(context):
+            return [context.data.name]
+        with mock.patch.object(digest, 'SECTIONS', (('index', 'digest_section'),)), \
+                mock.patch.object(index, 'digest_section', folder):
+            _, from_option, _ = run_cli('digest', '--home', str(self.home), '--data',
+                                        str(Path(self.tmp.name) / 'opt-data'))
+            _, from_env, _ = run_cli('digest', '--home', str(self.home),
+                                     environ={'ANOMALY_DATA': str(Path(self.tmp.name) / 'env-data')})
+        self.assertEqual((from_option, from_env), ('opt-data\n', 'env-data\n'))
+
+    def test_digest_without_a_data_folder_uses_os_cache_outside_home(self):
+        cache_root = Path(self.tmp.name) / 'cache'
+        expected_data = cache_root / 'anomaly' / 'data' if sys.platform == 'win32' else cache_root / 'anomaly'
+        environ = {'LOCALAPPDATA': str(cache_root), 'XDG_CACHE_HOME': str(cache_root)}
+
+        def folder(context):
+            return [str(context.data)]
+        with mock.patch.object(digest, 'SECTIONS', (('index', 'digest_section'),)), \
+                mock.patch.object(index, 'digest_section', folder):
+            code, out, _ = run_cli('digest', '--home', str(self.home), environ=environ)
+        self.assertEqual((code, out), (0, f'{expected_data}\n'))
+
+    def test_the_calibrate_addendum_is_the_last_thing_the_digest_prints(self):
+        """AC-13: the output without an addenda file stays as it was, and the addendum follows it."""
+        write_experiment_anomaly(self.home, 'skipped-top')
+        _, before, _ = run_cli('digest', '--home', str(self.home))
+        addenda.append_line(addenda.addendum_path(self.home, 'calibrate'), 'Read the backlog top down.',
+                            'skipped-top', '0a1b2c3d')
+        code, after, err = run_cli('digest', '--home', str(self.home))
+        self.assertEqual((code, err), (0, ''))
+        self.assertTrue(before.strip(), before)
+        self.assertTrue(after.startswith(before), after)
+        self.assertIn('Read the backlog top down.', after.rstrip().splitlines()[-1])
+
+    def test_digest_refuses_a_data_folder_inside_home(self):
+        code, out, err = run_cli('digest', '--home', str(self.home), '--data', str(self.home / 'state'))
+        self.assertEqual((code, out), (2, ''))
+        self.assertTrue(err.startswith('anomaly: data folder'))
+
+
+class ContextBuilderTest(DigestCase):
+    def args(self, *argv):
+        import argparse
+        parser = argparse.ArgumentParser(parents=[digest.folder_options()])
+        for name in ('--home', '--data'):
+            parser.add_argument(name)
+        args = parser.parse_args(list(argv))
+        args.now = datetime(2026, 10, 4, 12, tzinfo=timezone.utc)
+        args.today = args.now.date()
+        return args
+
+    def test_the_folders_come_from_the_options_then_the_environment(self):
+        root = Path(self.tmp.name)
+        cache_root = root / 'cache'
+        expected_data = cache_root / 'anomaly' / 'data' if sys.platform == 'win32' else cache_root / 'anomaly'
+        args = self.args('--home', str(self.home), '--user-config', str(root / 'uc'))
+        built = digest.context_from_args(args, {'CLAUDE_PLUGIN_ROOT': str(root / 'plug'),
+                                                'LOCALAPPDATA': str(cache_root),
+                                                'XDG_CACHE_HOME': str(cache_root)})
+        self.assertEqual((built.home, built.user_config, built.plugin_root, built.data, built.today),
+                         (self.home, root / 'uc', root / 'plug', expected_data, date(2026, 10, 4)))
+
+    def test_a_resolved_data_folder_is_used_as_given(self):
+        data = Path(self.tmp.name) / 'data'
+        built = digest.context_from_args(self.args('--home', str(self.home)), {}, data=data)
+        self.assertEqual(built.data, data)
+
+    def test_a_strict_context_refuses_an_invalid_record(self):
+        write_text(self.home / 'anomalies' / 'bad.md', anomaly_text('bad', 9, 1))
+        loose = digest.context_from_args(self.args('--home', str(self.home)), {})
+        self.assertEqual(len(loose.anomalies), 1)
+        strict = digest.context_from_args(self.args('--home', str(self.home)), {}, strict=True)
+        with self.assertRaises(records.RecordError):
+            strict.anomalies
+
+
+if __name__ == '__main__':
+    unittest.main()

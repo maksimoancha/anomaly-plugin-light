@@ -1,0 +1,73 @@
+"""The backlog index: home/INDEX.md generated from home/anomalies/, and its digest section.
+
+Open and reopened anomalies are one table ranked by score, then the newest last_seen;
+fixed, wontfix and stale ones are listed under `## Closed`, and the count line names the stale
+ones. An invalid record stops the index.
+"""
+from pathlib import Path
+
+from . import records
+from .constants import ANOMALIES_DIR, DIGEST_TOP, INDEX_FILE, KINDS
+from .files import write_lines
+
+
+def cell(value):
+    return str(value).replace('|', '\\|')
+
+
+def backlog_summary(anomalies, separator=' · '):
+    """'N open · M closed', plus ' (K stale)' when K of the closed are stale: the one place that counts
+    the backlog."""
+    done = records.closed(anomalies)
+    stale = sum(a.status == 'stale' for a in done)
+    return (f'{len(records.ranked(anomalies))} open{separator}{len(done)} closed'
+            + (f' ({stale} stale)' if stale else ''))
+
+
+def backlog_line(anomalies):
+    """The `index: N open, M closed` line `observe apply` prints."""
+    return f'index: {backlog_summary(anomalies, ", ")}'
+
+
+def render_index(anomalies, today):
+    active, done = records.ranked(anomalies), records.closed(anomalies)
+    out = [
+        '# Anomaly backlog',
+        '',
+        f'Generated {today.isoformat()} by `anomaly observe` or `anomaly assess record`. Do not edit by hand.',
+        f'{backlog_summary(anomalies)} · score = impact × occurrences',
+        '',
+        '| Score | Anomaly | Kind | Category | Target | Scope | Impact | Seen | Effort | Last seen | Status |',
+        '|---|---|---|---|---|---|---|---|---|---|---|',
+    ]
+    for a in active:
+        link = f'[{a.signature}]({ANOMALIES_DIR}/{a.signature}.md)'
+        values = (a.score, link, a.kind, a.category, a.target, a.scope, a.impact, a.occurrences,
+                  a.effort or '?', a.last_seen, a.status)
+        out.append('| ' + ' | '.join(cell(v) for v in values) + ' |')
+    if done:
+        out += ['', '## Closed', '']
+        out += [f'- [{a.signature}]({ANOMALIES_DIR}/{a.signature}.md) — {a.status} {a.fixed_by}'.rstrip()
+                for a in done]
+    return '\n'.join(out) + '\n'
+
+
+def write_index(home, today, anomalies=None):
+    """Write INDEX.md; reads and validates the anomalies unless they are passed in."""
+    if anomalies is None:
+        anomalies = records.load_anomalies(home, strict=True)
+    text = render_index(anomalies, today)
+    write_lines(Path(home) / INDEX_FILE, text.splitlines())
+    return text
+
+
+def digest_section(context):
+    """The backlog count line, then the top problems and the top wins as two lists of up to DIGEST_TOP each
+    (D-9: wins score high and would crowd problems out of one list); a kind with no active entry has no list."""
+    active = records.ranked(context.anomalies)
+    lines = ['## Backlog', backlog_summary(context.anomalies)]
+    for kind in KINDS:
+        top = [a for a in active if a.kind == kind][:DIGEST_TOP]
+        if top:
+            lines += [f'**{kind}s**'] + [f'- {a.score}  {a.signature}' for a in top]
+    return lines

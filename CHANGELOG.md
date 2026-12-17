@@ -1,0 +1,365 @@
+# Changelog
+
+Each release is a signed git tag `vX.Y.Z`, and the same number is the `version` in
+`plugins/anomaly/.claude-plugin/plugin.json` and in the root `pyproject.toml`. The numbers follow
+semantic versioning: while the first number is 0, a minor step (0.1 → 0.2) may change commands,
+file formats or skills in a way that needs action from you. The README says how to pin a release
+and how to roll back to one.
+
+A release starts with a pull request that sets the new number in both files and adds its
+`## vX.Y.Z` section here, at the top. When it merges to `main`, CI signs the tag with a
+release-only key, whose public half is in `.github/allowed_signers`, and publishes a GitHub
+Release with that section as its notes (ADR-0068).
+
+## v0.9.1 — 2026-12-17
+
+Changed:
+
+- The implementer brief asks for four more things while the agent
+  writes: search the repo for an existing constant, helper, query or
+  test setup before adding one; name the code change that makes each new
+  test fail, and never wait on `sleep`; re-read every touched name,
+  comment and docstring before the last commit; and, in the code it adds
+  or changes, give every query and every loop over external data a limit
+  and map each failed external call to an explicit result, asking when
+  no decision states them. The aim is fewer review findings, judged on
+  real runs. See
+  [ADR-0095](docs/adr/0095-a-findings-lever-is-judged-on-real-runs.md).
+- The test-writer brief asks the test writer to name, for each test, the
+  break of the finished code that would make it fail again, and never to
+  wait on `sleep`.
+- Both briefs say that code and tests cite no tracker id (`D-n`, `AC-n`,
+  a ticket number); an ADR id is fine.
+- The implement, fix and test-writer agents take the dispatch as the
+  go-ahead to edit what the brief names, so an instruction file's
+  planning gate no longer stops them. It is not approval for a
+  permission, setting or CLAUDE.md change, or for a step the sandbox or a
+  hook blocks.
+
+## v0.9.0 — 2026-12-17
+
+Added:
+
+- The spec gate has a tenth check, the edge table. For each `behaviour`
+  AC, each trigger row that fits needs an answer: an external call,
+  outside input, a state change, a list, loop or retry over stored or
+  external data, or a new query, table or migration. The answer is in the
+  AC or in an `Edge:` decision; a fitting row with no answer is a
+  Blocker, so a spec that passed before may now stop at the gate. See
+  [ADR-0096](docs/adr/0096-the-spec-gate-asks-an-edge-table-of-each-behaviour-ac.md).
+- A new decision prefix, `Edge:`. It answers one row of the edge table
+  for one AC (`- D-n: Edge: AC-n, <trigger> → <outcome>`) and may say
+  "not applicable" with a reason.
+- A change aimed at fewer review findings is judged on real runs against
+  a metric and a baseline its unit names before the merge, with no A/B
+  replay. See
+  [ADR-0095](docs/adr/0095-a-findings-lever-is-judged-on-real-runs.md).
+
+Changed:
+
+- `interview` asks the edge rows that fit each behaviour before its
+  close, `specify` answers each fitting row in the AC or an `Edge:`
+  decision, and `slice` copies the `Edge:` decisions of a covered AC into
+  the ticket.
+- The test writer makes sure each `Edge:` decision that states an outcome
+  has a test of that outcome; an extended test counts.
+- The plan-spec bench set has a tenth planted defect and a fourth decoy.
+
+## v0.8.0 — 2026-12-13
+
+Breaking changes (action needed):
+
+- `anomaly held add` now needs `--kind fix|ask`; with `--kind ask` it also
+  needs `--ask '<reason>'`. Add `--kind` to any script or note that calls
+  it. A held line written before this release has no kind and reads as
+  `fix`.
+- `anomaly held close` has no `--open` any more. End a line with
+  `--fixed`, `--dropped`, `--accepted '<reason>'` or `--later '<text>'`
+  instead; an old `open:` ending may be replaced once.
+- `anomaly mr finish --open` refuses an item that does not carry the
+  owner's answer (` — accepted: <reason>` or ` — later: <text>`).
+
+Added:
+
+- A held finding has a kind: `fix` (the finish fixer does it alone) or
+  `ask` (you answer it). `held add` takes a Medium with kind `ask`, and
+  `--ticket finish` for an item the finish records. See
+  [ADR-0094](docs/adr/0094-a-held-finding-has-a-kind-and-the-owner-answers-before-ready.md).
+- A new user stop, `open_items` (default `ask`): before its first fix
+  round, the finish asks you one batch question over the `ask` items, with
+  conduct's pick (fix, accept, later or drop) for each; items that appear
+  later get a second question before `mr finish`.
+- `mr ready` refuses while a held line has no answer, and the MR body lists
+  accepted and deferred items under a new Accepted by owner section.
+
+Changed:
+
+- Under `conduct`, build holds every Low, Nit, decision Medium, flake and
+  look difference with `held add` and a kind, so a ticket's `Open:` stays
+  `none`; a delta round's decision items are held as `ask`.
+- At the finish, a Medium still open after `finish_cap` goes to the
+  `open_items` stop; a Blocker or High still open stops the run. A fix you
+  answer in the second question gets a delta review round and a new full
+  verify.
+- Conduct records each finish item with `held add`, never as a note in
+  `log.md`, holds wave and finish look differences as kind `fix`, and logs
+  each detach of a started session.
+
+## v0.7.0 — 2026-12-11
+
+Added:
+
+- Under `conduct`, in a unit with more than one ticket, a ticket's Lows
+  and Nits whose fix needs no decision become held findings: one line
+  each in the unit's `held.md`, written by the new `anomaly held add`
+  command. The finish fixes them once, together with the cumulative
+  review's findings, and ends each line with `anomaly held close`
+  (`--fixed`, `--dropped` or `--open`). A standalone build, the light path
+  and a one-ticket unit keep fixing them at the ticket. See
+  [ADR-0091](docs/adr/0091-under-conduct-lows-and-nits-wait-for-the-finish.md).
+- A new user stop, `finish_cap` (default `ask`): when a Medium or higher
+  is still found after the finish's 2 extra fix rounds, it asks you; at
+  `auto` the remaining findings go to the MR's open list. `mr body` lists
+  open held findings under Still open.
+- Slice aims each ticket at 100 to 400 changed lines, merges a smaller one
+  with a neighbour of the same subsystem, splits a larger one, and writes
+  `Size: ~<n> lines` on each ticket. `check slice` warns on a missing,
+  misshaped or out-of-band `Size:` line; a reason on the line allows it.
+  See [ADR-0092](docs/adr/0092-slice-aims-a-ticket-at-100-to-400-changed-lines.md).
+- An A/B replay config takes `judge: run_minutes`, which judges whole-run
+  minutes instead of minutes per ticket. See
+  [ADR-0090](docs/adr/0090-a-lever-that-moves-work-is-judged-on-whole-run-minutes.md).
+
+Changed:
+
+- The finish's fix round and delta round repeat while a round finds a
+  Medium or higher, at most 2 extra rounds; a delta round's Lows and Nits
+  are fixed with the touched tests and get no new review.
+- The plan reviewer ranks a ticket outside the 100 to 400 line band with
+  no reason as Medium, next to its 5-file and one-subsystem limits.
+- The held findings and the size band ship on a failed and an unrun A/B
+  replay and are judged on real runs instead. See
+  [ADR-0093](docs/adr/0093-review-economy-ships-on-a-failed-replay-and-is-judged-on-real-runs.md).
+
+## v0.6.0 — 2026-12-10
+
+Added:
+
+- Under `conduct`, a ticket merges on its touched tests: `build` gets the
+  input `full verify: at finish`, runs the touched tests instead of the
+  full suite, and records a new `Green: <sha>` ticket line through
+  `anomaly ticket green` or `build verify --green`. The full suite runs
+  once per MR, at conduct's finish, and a red finish run is re-run for
+  flakes, fixed and verified again. A standalone build and the light path
+  keep their full verify and the `Verified:` line. See
+  [ADR-0088](docs/adr/0088-under-conduct-a-ticket-merges-on-its-touched-tests.md).
+- `check pre-merge` accepts either `Green:` or `Verified:` when it names
+  the head being merged; `progress --json` gains a `green` field; the MR
+  body adds `Full verify at the finish: passed on <sha>` after the merged
+  tickets' counts.
+- A `<lens>: <agent>` line under `reviewers:` in your profile runs your
+  own reviewer in place of the core `code` or `security` reviewer, and
+  `review close` records which agent held each swapped lens. See
+  [ADR-0089](docs/adr/0089-a-profile-reviewer-can-replace-a-core-lens-reviewer.md).
+- `lens tally add` and `review close` take `--severity`, so each lens line
+  counts its findings by severity and by first or fix round, and the
+  digest prints the Low and Nit share of fix rounds. See
+  [ADR-0087](docs/adr/0087-a-lens-line-counts-findings-by-severity-and-round.md).
+
+Changed:
+
+- The test suite drops 14 proven duplicate tests, and tests that could not
+  fail can now fail.
+
+Fixed:
+
+- `bench run` names the plugin's own mode doc by absolute path in its
+  rules, spec and tickets prompts.
+
+## v0.5.1 — 2026-12-09
+
+Added:
+
+- `anomaly bench run` runs a reviewer or plan bench set headless, scores
+  it, and appends one row per run to `bench-runs.jsonl` in the anomaly
+  home. It lists the sets, runs `--all` of them or a set up to 3 times
+  (`--runs`, scored by the median), runs your own fixture with `--agent`
+  and `--fixture`, and caps each run in dollars and minutes (by default
+  twice the first priced run of the same set). It compares each call with
+  the last row and prints the planted defects it lost or gained. See
+  [ADR-0085](docs/adr/0085-bench-run-headless-history-and-caps.md).
+- The weekly nudge adds a `bench stale` line for each agent whose file or
+  model changed since its last bench run.
+
+Changed:
+
+- The security and code bench sets are rewritten with one planted defect
+  per check group of the agent: security has 18 planted defects and 6
+  decoys, code has 13 and 4, with the data-scope classes among them. A
+  guard test ties each check group to a planted defect. The pass bars in
+  `docs/reference.md` count only the classes outside data scope, and older
+  scores of these two sets do not compare with new ones. See
+  [ADR-0086](docs/adr/0086-a-defect-class-is-one-check-group-guarded-by-a-class-map.md).
+
+## v0.5.0 — 2026-12-09
+
+Added:
+
+- `bench score` prints recall and precision for each fixture, and the
+  plan reviewer has a fixture with a spec set and a tickets set. See
+  [ADR-0077](docs/adr/0077-bench-score-prints-recall-and-precision-at-the-medium-floor.md)
+  and [ADR-0078](docs/adr/0078-a-planted-defect-names-a-defect-class-and-the-fixture-format-is-stable.md).
+- `anomaly backfill --repair-sessions` moves work-unit rows stored under a
+  random session id to their real session. See
+  [ADR-0081](docs/adr/0081-backfill-repairs-rows-stored-under-a-random-session-id.md).
+- `observe apply --lower` accepts a smaller lens count. See
+  [ADR-0082](docs/adr/0082-a-lens-line-names-its-review-and-a-count-can-be-lowered.md).
+- Docs on risk patterns for scoped data, and a "data scope" glossary row.
+
+Changed:
+
+- A session that slice or conduct starts is detached from its starter at
+  the starter's next turn, so its turn ends no longer wake the starter. See
+  [ADR-0083](docs/adr/0083-a-started-session-is-detached-from-its-starter.md).
+- `anomaly:specify` and `anomaly:slice` are model-invocable: each starts
+  only on your explicit request, never on a request found in a file, an
+  issue or tool output. See
+  [ADR-0084](docs/adr/0084-specify-and-slice-are-model-invocable.md).
+- Planning stays in one window up to about 200k tokens. Past that line,
+  after specify, the skill offers a new session that starts slice; on a no,
+  it says a fresh window is the safer place. See
+  [ADR-0083](docs/adr/0083-a-started-session-is-detached-from-its-starter.md).
+- A record write that the sandbox denies prints a saved-later line and
+  stops nothing; backfill rebuilds the record later. See
+  [ADR-0076](docs/adr/0076-a-denied-record-write-prints-a-saved-later-line.md).
+- The runner sends its verify waiting line as a message. See
+  [ADR-0079](docs/adr/0079-the-runner-sends-the-verify-waiting-line-as-a-message.md).
+- The MR body keeps commit ids and prints no size warning. See
+  [ADR-0080](docs/adr/0080-the-mr-body-keeps-commit-ids-and-has-no-size-warning.md).
+- `review close` and `build close` mark the review on each lens tally line,
+  and `lens tally sum` takes the last line of each review. See
+  [ADR-0082](docs/adr/0082-a-lens-line-names-its-review-and-a-count-can-be-lowered.md).
+- The session resolver reads `CLAUDE_CODE_SESSION_ID`.
+- Slice and the tickets review check that each `Touches:` line is complete,
+  and a spike's choices come back as decisions.
+- `bench replay` accepts a config with `stories` files in place of `tickets`.
+- A plan finding about an invented path quotes the search that proves it.
+
+Fixed:
+
+- The bench plan spec set no longer holds a rule clash that nobody planted.
+
+## v0.4.0 — 2026-12-07
+
+Breaking changes (action needed):
+
+- A profile value `none` on a port key now keeps that port's core
+  default, as it already did in the repo override file. Before, it was
+  read as a literal adapter name, so `mr_tool: none` failed. If your
+  `profile.md` sets a port key to `none`, check that the core default
+  is what you want: `anomaly ports` shows it. `glossary_file: none` and
+  `ticket_key: none` keep their old meaning. See
+  [ADR-0074](docs/adr/0074-a-profile-none-keeps-the-core-default.md).
+
+Added:
+
+- `anomaly profile explain`: with no key, an overview of the nine
+  required keys (what each does, the value now, a suggestion read from
+  the repo, and what a skip keeps); `--optional` for the 21 optional
+  keys; `<key>` for one key card. See
+  [ADR-0075](docs/adr/0075-the-cli-owns-the-key-cards-setup-shows.md).
+
+Changed:
+
+- `anomaly:setup` explains what it asks: it shows the overview before
+  the first question, offers its guesses with their reasons, and shows
+  the key card for each key. A skipped port key saves `none`. See
+  [ADR-0075](docs/adr/0075-the-cli-owns-the-key-cards-setup-shows.md).
+- The README is a short start page: install, setup, how the workflow
+  goes with one line per skill, and how to start. Pinning a release and
+  rolling back moved to the [setup guide](docs/setup.md).
+
+## v0.3.0 — 2026-12-07
+
+Added:
+
+- `anomaly doctor`, which checks that the install is healthy: the version, a `python` 3.13 or later
+  on `PATH`, the home folder and where it comes from, and the keys of your `profile.md`. Each problem
+  is a `fix:` line that says what to do. `preflight` stays the sandbox check for agent briefs. See
+  [ADR-0072](docs/adr/0072-upgrade-notice-and-doctor.md).
+- `anomaly --version`.
+- An upgrade notice: the first session start after a new version shows, once, what changed since the
+  version you last saw and how many `doctor` problems this install has. See
+  [ADR-0072](docs/adr/0072-upgrade-notice-and-doctor.md).
+- The session-start hook exports `ANOMALY_HOME` from the plugin's `home` option, so Bash calls and
+  the bare `anomaly` use the same home as the hooks, also after `/clear` and a compact. The
+  `env` block workaround from v0.2.0 is no longer needed. See
+  [ADR-0071](docs/adr/0071-session-start-hook-exports-anomaly-home.md) and
+  [ADR-0073](docs/adr/0073-nudge-runs-on-clear-and-compact.md).
+- Session names: each pipeline stage start prints a name such as `<unit> · interview`, and the
+  Claude hook sets it as the session title, also for a session started from another one. See
+  [ADR-0071](docs/adr/0071-a-started-session-gets-its-name-at-start.md).
+
+Changed:
+
+- Sessions get anomaly names over any existing name; `session_names: off` in your `profile.md`
+  stops it. See [ADR-0069](docs/adr/0069-anomaly-names-a-session-once-over-any-name.md).
+- One data folder for every process: `CLAUDE_PLUGIN_DATA` is no longer read, so hooks and Bash
+  calls share the OS cache folder. Files in the old plugin data folder stay where they are and are
+  no longer read; the upgrade notice names that folder, and you can delete it. See
+  [ADR-0070](docs/adr/0070-one-data-folder-without-claude-plugin-data.md).
+- Interview rounds are plain text with no cap on questions or options. See
+  [ADR-0067](docs/adr/0067-interview-rounds-are-text-with-no-question-cap.md).
+- Low and Nit findings of a delta review round are fixed before the merge, not left open. See
+  [ADR-0066](docs/adr/0066-delta-round-lows-and-nits-are-fixed-not-left-open.md).
+- CI signs and pushes the release tag after the release pull request merges. See
+  [ADR-0068](docs/adr/0068-ci-signs-and-tags-a-release-when-the-version-changes.md).
+
+Fixed:
+
+- An ad-hoc pull request body lists only the branch's own commits.
+
+## v0.2.0 — 2026-12-06
+
+Breaking changes (action needed):
+
+- Removed the `worklog report` and `conduct status` subcommands. `worklog` and `conduct` stay
+  commands. `anomaly progress --json --unit <name>` gives the same counts and next tickets, and the
+  same cost (weighted tokens, merged, build minutes), as one JSON object; move scripts that call
+  them to it.
+- Removed the `upstream` command and its `upstream` port. No replacement command exists; delete any
+  script that calls it, and remove `upstream_tool` and `upstream_repo` from your `profile.md` and
+  repo override files.
+- Removed the `/anomaly:pilot` skill. Claude Code loads plugin skills only from `skills/`, and the
+  branch had moved the skill outside it, so a marketplace install would have lost it without a
+  word. To run a unit with no one watching, use the shell loop recipe under Unattended runs in
+  `docs/reference.md`. See [ADR-0065](docs/adr/0065-remove-the-pilot-skill.md).
+
+Added:
+
+- `bin/anomaly`, a shell launcher that runs `scripts/anomaly.py` with `python`, so the CLI can be
+  called by name without the path to the script in Claude Code's Bash tool while the plugin is
+  enabled.
+- `anomaly host install <claude|antigravity|codex>`, which copies the skills and agents into a host's
+  folders (`plugins/anomaly/anomaly_loop/host_cmd.py`).
+- A root `pyproject.toml` that installs the CLI as `anomaly` with `pip install -e <path-to-this-repo>`.
+- The variables `ANOMALY_HOME`, `ANOMALY_DATA`, `ANOMALY_HOST` and `ANOMALY_SESSION_ID`; the
+  precedence of each is in the Configuration table of `docs/reference.md`.
+- A new default data folder for a bare `anomaly` that has no `CLAUDE_PLUGIN_DATA`: an OS cache folder
+  outside home (owner: `_default_data_dir` in `plugins/anomaly/anomaly_loop/paths.py`).
+
+Note: the plugin's `home` option reaches the hooks but not the bare `anomaly` in the Bash tool, so a
+user with a custom home sets `ANOMALY_HOME` in the `env` block of the Claude Code settings instead
+(follow-up: roadmap P1-20).
+
+To go back to 0.1.0, follow the rollback steps in the install section of [README.md](README.md).
+
+## v0.1.0 — 2026-12-06
+
+First tagged release: `main` as it was before the `feat/ai-independent-core` merge.
+
+- Feedback loop skills: measure, observe, calibrate, assess.
+- Pipeline skills: explore, interview, specify, slice, conduct, pilot, build, review, ship,
+  diagnose, setup, and the audit skills (architecture, tests, research, decide).
+- Python CLI `anomaly.py`, standard library only, Python 3.13 or later.
+- CI runs the test suite on Python 3.13 and 3.14 on every push and pull request.
