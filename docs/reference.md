@@ -28,7 +28,7 @@ The pipeline runs one **work unit** (a feature, kept in `.anomaly/<work-unit>/`)
 
 **tests** audits a repo's tests on any stack, through a stack profile, and reports the tests that can be cut, each with a cover that fails on a break, with no source changed.
 
-This repo provides the standalone `anomaly` CLI (`pyproject.toml` → `plugins/anomaly/anomaly_loop/cli.py`) and is also a local Claude Code marketplace (`anomaly-local`) holding the `anomaly` plugin.
+This repo provides the standalone `anomaly` CLI (`pyproject.toml` → `plugins/anomaly/anomaly_loop/cli.py`) and is also a local Claude Code marketplace (`anomaly-light`) holding the `anomaly` plugin.
 Read this file from top to bottom: install, configure, then the data, then each part of the loop in the order you meet it, then the pipeline, from tickets to the stage skills.
 
 ## Install
@@ -59,7 +59,7 @@ Use the path of the repository root (the checkout) on your machine.
 
 ```
 claude plugin marketplace add <path-to-this-repo>
-claude plugin install anomaly@anomaly-local
+claude plugin install anomaly@anomaly-light
 ```
 
 Inside a running session, run `/reload-plugins` (or start a new session). The four loop skills,
@@ -77,12 +77,12 @@ this checkout, the marketplace breaks until you add it again from the new place.
 To update:
 
 ```
-claude plugin marketplace update anomaly-local
-claude plugin update anomaly@anomaly-local
+claude plugin marketplace update anomaly-light
+claude plugin update anomaly@anomaly-light
 ```
 
 Then start a new session and confirm the installed commit: `claude plugin list` shows it as the
-`Version` of `anomaly@anomaly-local`. To install a signed release tag instead of the latest commit,
+`Version` of `anomaly@anomaly-light`. To install a signed release tag instead of the latest commit,
 see Install in the [README](../README.md). A guide for a new user, from install to the first run,
 is [setup.md](setup.md).
 
@@ -2291,11 +2291,11 @@ credential, key, token or password value.
 
 Run the bench from the branch build: set `CLAUDE_CODE_PLUGIN_DIRS` to the worktree's
 `plugins/anomaly` when you start the session, so the reviewer agents run live instead of
-emulated. Turn the installed `anomaly@anomaly-local` off for that session, so its agents cannot
+emulated. Turn the installed `anomaly@anomaly-light` off for that session, so its agents cannot
 stand in for the branch build.
 
 ```
-CLAUDE_CODE_PLUGIN_DIRS=<worktree>/plugins/anomaly claude --settings '{"enabledPlugins":{"anomaly@anomaly-local":false}}'
+CLAUDE_CODE_PLUGIN_DIRS=<worktree>/plugins/anomaly claude --settings '{"enabledPlugins":{"anomaly@anomaly-light":false}}'
 ```
 
 `defects.json` is a JSON object with `fixture` (a name), `defects` and `decoys`. A defect has an

@@ -19,8 +19,8 @@ You need `python` 3.13 or later and git 2.31 or later on the PATH.
 Claude Code:
 
 ```
-claude plugin marketplace add Kurkulya/anomaly-plugin
-claude plugin install anomaly@anomaly-local
+claude plugin marketplace add maksimoancha/anomaly-plugin-light
+claude plugin install anomaly@anomaly-light
 ```
 
 Then run `/reload-plugins` or start a new session. claude.ai and Cowork do not install the plugin.
@@ -88,8 +88,8 @@ stress-tested recommendation.
 ## Update
 
 ```
-claude plugin marketplace update anomaly-local
-claude plugin update anomaly@anomaly-local
+claude plugin marketplace update anomaly-light
+claude plugin update anomaly@anomaly-light
 ```
 
 The [setup guide](docs/setup.md) has the rest: how to pin a release, roll back, and check a

@@ -8,8 +8,8 @@ version; [docs/reference.md](reference.md) has the full reference.
 Add the marketplace and install the plugin:
 
 ```
-claude plugin marketplace add Kurkulya/anomaly-plugin
-claude plugin install anomaly@anomaly-local
+claude plugin marketplace add maksimoancha/anomaly-plugin-light
+claude plugin install anomaly@anomaly-light
 ```
 
 Then run `/reload-plugins` in a session, or start a new session. The skill list shows the `anomaly:*` skills, except explore: you start it by typing it.
@@ -68,14 +68,14 @@ A user who skips the paste keeps a plugin that Claude does not reach for.
 To update:
 
 ```
-claude plugin marketplace update anomaly-local
-claude plugin update anomaly@anomaly-local
+claude plugin marketplace update anomaly-light
+claude plugin update anomaly@anomaly-light
 ```
 
 The installed version is the `version` field of `plugin.json`, so an update brings new commits
 from `main` only after a release raises that field. Or turn on auto-update for this marketplace
 under `/plugin`; it is off by default. Then start a new session: `claude plugin list` shows the
-`Version` of `anomaly@anomaly-local`, and `anomaly --version` prints the running version.
+`Version` of `anomaly@anomaly-light`, and `anomaly --version` prints the running version.
 
 On the first start of a new version the session-start hook shows one upgrade notice: what changed
 since the last version it saw and how many problems `anomaly doctor` finds on this install. Run
@@ -83,7 +83,7 @@ since the last version it saw and how many problems `anomaly doctor` finds on th
 it only reports and never edits a file. See [doctor](reference.md#doctor).
 
 To install a tagged release, add the marketplace pinned to the tag with
-`claude plugin marketplace add Kurkulya/anomaly-plugin@<tag>`, then install as above. Releases
+`claude plugin marketplace add maksimoancha/anomaly-plugin-light@<tag>`, then install as above. Releases
 are signed git tags, the first is `v0.1.0`, and [CHANGELOG.md](../CHANGELOG.md) lists what each
 one changed. CI signs each new release tag with a release-only key, and `.github/allowed_signers`
 holds the public half of every key that signed a release; to check one, run
@@ -92,13 +92,13 @@ holds the public half of every key that signed a release; to check one, run
 To roll back to a release, for example `v0.1.0`, swap the marketplace for one pinned to the tag:
 
 ```
-claude plugin uninstall anomaly@anomaly-local --keep-data
-claude plugin marketplace remove anomaly-local
-claude plugin marketplace add Kurkulya/anomaly-plugin@v0.1.0
-claude plugin install anomaly@anomaly-local
+claude plugin uninstall anomaly@anomaly-light --keep-data
+claude plugin marketplace remove anomaly-light
+claude plugin marketplace add maksimoancha/anomaly-plugin-light@v0.1.0
+claude plugin install anomaly@anomaly-light
 ```
 
 The roll back keeps the plugin data folder through `--keep-data` and never touches your home
 folder, so metrics, anomalies and the profile stay. Start a new session and check that
 `claude plugin list` shows `0.1.0`. To leave the pin, run the same four lines with
-`Kurkulya/anomaly-plugin` and no tag.
+`maksimoancha/anomaly-plugin-light` and no tag.
